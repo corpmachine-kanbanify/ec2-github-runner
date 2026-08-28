@@ -1,4 +1,5 @@
 const { EC2Client, RunInstancesCommand, TerminateInstancesCommand, GetConsoleOutputCommand, waitUntilInstanceRunning } = require('@aws-sdk/client-ec2');
+const { InvokeCommand, LambdaClient } = require('@aws-sdk/client-lambda');
 
 const core = require('@actions/core');
 const config = require('./config');
@@ -260,8 +261,28 @@ function buildRunInstancesParams(configuration, label, githubRegistrationToken, 
 }
 
 async function createEc2InstanceWithParams(configuration, label, githubRegistrationToken, encodedJitConfig) {
-  const ec2 = new EC2Client({ region: configuration.region });
   const params = buildRunInstancesParams(configuration, label, githubRegistrationToken, encodedJitConfig);
+
+  if (configuration.launchTemplateId) {
+    const lambda = new LambdaClient({ region: configuration.region });
+    const result = await lambda.send(new InvokeCommand({
+      FunctionName: config.input.launcherFunctionName,
+      InvocationType: 'RequestResponse',
+      Payload: Buffer.from(JSON.stringify({
+        launchTemplateId: params.LaunchTemplate.LaunchTemplateId,
+        version: params.LaunchTemplate.Version,
+        tagSpecifications: params.TagSpecifications,
+        userData: params.UserData,
+      })),
+    }));
+    const payload = JSON.parse(Buffer.from(result.Payload || []).toString('utf8') || '{}');
+    if (result.FunctionError || !payload.instanceId) {
+      throw new Error(payload.errorMessage || result.FunctionError || 'Runner launcher returned no instance ID');
+    }
+    return payload.instanceId;
+  }
+
+  const ec2 = new EC2Client({ region: configuration.region });
   const result = await ec2.send(new RunInstancesCommand(params));
   return result.Instances[0].InstanceId;
 }

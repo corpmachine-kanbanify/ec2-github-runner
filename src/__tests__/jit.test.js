@@ -23,6 +23,13 @@ jest.mock('@actions/github', () => ({
 }));
 
 // Mock AWS SDK
+jest.mock('@aws-sdk/client-lambda', () => ({
+  LambdaClient: jest.fn().mockImplementation(() => ({
+    send: jest.fn(),
+  })),
+  InvokeCommand: jest.fn(),
+}));
+
 jest.mock('@aws-sdk/client-ec2', () => ({
   EC2Client: jest.fn().mockImplementation(() => ({
     send: jest.fn(),
@@ -41,6 +48,7 @@ const defaultInputs = {
   'subnet-id': 'subnet-123',
   'security-group-id': 'sg-123',
   'label': '',
+  'launcher-function-name': '',
   'ec2-instance-id': '',
   'iam-role-name': '',
   'market-type': '',
@@ -137,6 +145,7 @@ describe('Config - approved launch templates', () => {
   test('accepts ordered launch templates without direct EC2 shape inputs', () => {
     setupInputs({
       'launch-templates-config': '[{"launchTemplateId":"lt-first","version":"3"},{"launchTemplateId":"lt-second","version":"7","region":"eu-west-1"}]',
+      'launcher-function-name': 'approved-runner-launcher',
       'ec2-image-id': '',
       'ec2-instance-type': '',
       'subnet-id': '',
@@ -154,8 +163,16 @@ describe('Config - approved launch templates', () => {
   test('rejects launch templates without an explicit version', () => {
     setupInputs({
       'launch-templates-config': '[{"launchTemplateId":"lt-first"}]',
+      'launcher-function-name': 'approved-runner-launcher',
     });
     expect(() => createConfig()).toThrow(/Missing version/);
+  });
+
+  test('requires the repository-owned launcher for launch-template mode', () => {
+    setupInputs({
+      'launch-templates-config': '[{"launchTemplateId":"lt-first","version":"1"}]',
+    });
+    expect(() => createConfig()).toThrow(/launcher-function-name/);
   });
 });
 
@@ -217,6 +234,7 @@ describe('aws.js - approved launch-template boundary', () => {
   test('sends only launch template, user data, count, and tags to RunInstances', () => {
     const aws = loadFreshAws({
       'launch-templates-config': '[{"launchTemplateId":"lt-approved","version":"4","region":"eu-west-1"}]',
+      'launcher-function-name': 'approved-runner-launcher',
       'aws-resource-tags': '[{"Key":"Owner","Value":"runner-factory"}]',
       'ec2-image-id': 'ami-override',
       'ec2-instance-type': 'm5.24xlarge',
