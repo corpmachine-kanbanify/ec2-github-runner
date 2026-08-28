@@ -26,6 +26,7 @@ class Config {
       ec2VolumeType: core.getInput('ec2-volume-type'),
       blockDeviceMappings: JSON.parse(core.getInput('block-device-mappings') || '[]'),
       availabilityZonesConfig: core.getInput('availability-zones-config'),
+      launchTemplatesConfig: core.getInput('launch-templates-config'),
       metadataOptions: JSON.parse(core.getInput('metadata-options') || '{}'),
       packages: JSON.parse(core.getInput('packages') || '[]'),
       useJit: core.getInput('use-jit') === 'true',
@@ -69,8 +70,33 @@ class Config {
     this.availabilityZones = [];
 
     if (this.input.mode === 'start') {
-      // Parse availability zones config if provided
-      if (this.input.availabilityZonesConfig) {
+      this.launchTemplates = [];
+      if (this.input.launchTemplatesConfig) {
+        try {
+          this.launchTemplates = JSON.parse(this.input.launchTemplatesConfig);
+          if (!Array.isArray(this.launchTemplates) || this.launchTemplates.length === 0) {
+            throw new Error('launch-templates-config must be a non-empty JSON array');
+          }
+
+          this.launchTemplates.forEach((launchTemplate, index) => {
+            if (!launchTemplate.launchTemplateId) {
+              throw new Error(`Missing launchTemplateId in launch-templates-config at index ${index}`);
+            }
+            if (!launchTemplate.version) {
+              throw new Error(`Missing version in launch-templates-config at index ${index}`);
+            }
+            if (!launchTemplate.region) {
+              launchTemplate.region = this.defaultRegion;
+            }
+          });
+        } catch (error) {
+          throw new Error(`Failed to parse launch-templates-config: ${error.message}`);
+        }
+      }
+
+      // Parse availability zones config only when an approved launch-template
+      // configuration was not supplied.
+      if (this.launchTemplates.length === 0 && this.input.availabilityZonesConfig) {
         try {
           this.availabilityZones = JSON.parse(this.input.availabilityZonesConfig);
 
@@ -99,13 +125,15 @@ class Config {
         }
       }
 
-      // Check for required instance type regardless of config method
-      if (!this.input.ec2InstanceType) {
-        throw new Error(`The 'ec2-instance-type' input is required for the 'start' mode.`);
+      // Direct RunInstances inputs remain supported for upstream compatibility,
+      // but are unnecessary when an approved launch template is supplied.
+      if (this.launchTemplates.length === 0 && !this.input.ec2InstanceType) {
+        throw new Error(`The 'ec2-instance-type' input is required for the 'start' mode without launch-templates-config.`);
       }
 
-      // If no availability zones config provided, check for individual parameters
-      if (this.availabilityZones.length === 0) {
+      // If neither launch templates nor availability zones are configured, check
+      // the legacy individual parameters.
+      if (this.launchTemplates.length === 0 && this.availabilityZones.length === 0) {
         if (!this.input.ec2ImageId || !this.input.subnetId || !this.input.securityGroupId) {
           throw new Error(
             `Either provide 'availability-zones-config' or all of the following: 'ec2-image-id', 'subnet-id', 'security-group-id'`

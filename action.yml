@@ -25,6 +25,16 @@ inputs:
       When provided, the action will try each configuration in sequence until a successful instance is launched.
       This takes precedence over individual ec2-image-id, subnet-id, and security-group-id parameters.
     required: false
+  launch-templates-config:
+    description: >-
+      JSON string array of approved EC2 launch template configurations.
+      Each object must contain launchTemplateId and version, and may contain region.
+      When provided, the action tries each launch template in sequence and does not
+      send direct image, instance type, subnet, security group, metadata, market,
+      instance profile, or block-device overrides to RunInstances.
+      Example: '[{"launchTemplateId":"lt-123","version":"1","region":"eu-west-1"}]'
+      This takes precedence over availability-zones-config and individual EC2 inputs.
+    required: false
   ec2-image-id:
     description: >-
       EC2 Image Id (AMI). The new runner will be launched from this image.

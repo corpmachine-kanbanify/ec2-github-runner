@@ -56,6 +56,7 @@ const defaultInputs = {
   'ec2-volume-type': '',
   'block-device-mappings': '[]',
   'availability-zones-config': '',
+  'launch-templates-config': '',
   'metadata-options': '{}',
   'packages': '[]',
   'aws-resource-tags': '[]',
@@ -128,6 +129,36 @@ describe('Config - JIT inputs', () => {
   });
 });
 
+describe('Config - approved launch templates', () => {
+  beforeEach(() => {
+    process.env.AWS_REGION = 'eu-west-1';
+  });
+
+  test('accepts ordered launch templates without direct EC2 shape inputs', () => {
+    setupInputs({
+      'launch-templates-config': '[{"launchTemplateId":"lt-first","version":"3"},{"launchTemplateId":"lt-second","version":"7","region":"eu-west-1"}]',
+      'ec2-image-id': '',
+      'ec2-instance-type': '',
+      'subnet-id': '',
+      'security-group-id': '',
+    });
+
+    const config = createConfig();
+    expect(config.launchTemplates).toEqual([
+      { launchTemplateId: 'lt-first', version: '3', region: 'eu-west-1' },
+      { launchTemplateId: 'lt-second', version: '7', region: 'eu-west-1' },
+    ]);
+    expect(config.availabilityZones).toEqual([]);
+  });
+
+  test('rejects launch templates without an explicit version', () => {
+    setupInputs({
+      'launch-templates-config': '[{"launchTemplateId":"lt-first"}]',
+    });
+    expect(() => createConfig()).toThrow(/Missing version/);
+  });
+});
+
 describe('gh.js - getJitRunnerConfig', () => {
   test('calls generate-jitconfig API and returns config', async () => {
     setupInputs({ 'use-jit': 'true' });
@@ -179,6 +210,51 @@ describe('gh.js - getJitRunnerConfig', () => {
 
     await expect(gh.getJitRunnerConfig('abc12')).rejects.toThrow('API error');
     expect(core.error).toHaveBeenCalledWith('GitHub JIT runner configuration generation error');
+  });
+});
+
+describe('aws.js - approved launch-template boundary', () => {
+  test('sends only launch template, user data, count, and tags to RunInstances', () => {
+    const aws = loadFreshAws({
+      'launch-templates-config': '[{"launchTemplateId":"lt-approved","version":"4","region":"eu-west-1"}]',
+      'aws-resource-tags': '[{"Key":"Owner","Value":"runner-factory"}]',
+      'ec2-image-id': 'ami-override',
+      'ec2-instance-type': 'm5.24xlarge',
+      'subnet-id': 'subnet-override',
+      'security-group-id': 'sg-override',
+      'iam-role-name': 'override-role',
+      'market-type': 'spot',
+      'block-device-mappings': '[{"DeviceName":"/dev/sdz","Ebs":{"VolumeSize":999}}]',
+      'metadata-options': '{"HttpTokens":"optional"}',
+      'use-jit': 'true',
+    });
+
+    const params = aws._buildRunInstancesParamsForTest(
+      { launchTemplateId: 'lt-approved', version: '4', region: 'eu-west-1' },
+      'bounded-label',
+      null,
+      'encoded-config',
+    );
+
+    expect(params.LaunchTemplate).toEqual({
+      LaunchTemplateId: 'lt-approved',
+      Version: '4',
+    });
+    expect(params.MaxCount).toBe(1);
+    expect(params.MinCount).toBe(1);
+    expect(params.TagSpecifications).toEqual([
+      { ResourceType: 'instance', Tags: [{ Key: 'Owner', Value: 'runner-factory' }] },
+      { ResourceType: 'volume', Tags: [{ Key: 'Owner', Value: 'runner-factory' }] },
+    ]);
+    expect(params.UserData).toEqual(expect.any(String));
+    expect(params).not.toHaveProperty('ImageId');
+    expect(params).not.toHaveProperty('InstanceType');
+    expect(params).not.toHaveProperty('SubnetId');
+    expect(params).not.toHaveProperty('SecurityGroupIds');
+    expect(params).not.toHaveProperty('IamInstanceProfile');
+    expect(params).not.toHaveProperty('InstanceMarketOptions');
+    expect(params).not.toHaveProperty('BlockDeviceMappings');
+    expect(params).not.toHaveProperty('MetadataOptions');
   });
 });
 
