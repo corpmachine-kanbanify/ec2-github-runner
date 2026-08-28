@@ -10,7 +10,6 @@ class Config {
       githubToken: core.getInput('github-token'),
       iamRoleName: core.getInput('iam-role-name'),
       label: core.getInput('label'),
-      launcherFunctionName: core.getInput('launcher-function-name'),
       marketType: core.getInput('market-type'),
       mode: core.getInput('mode'),
       preRunnerScript: core.getInput('pre-runner-script'),
@@ -93,10 +92,6 @@ class Config {
         } catch (error) {
           throw new Error(`Failed to parse launch-templates-config: ${error.message}`);
         }
-      }
-
-      if (this.launchTemplates.length > 0 && !this.input.launcherFunctionName) {
-        throw new Error("The 'launcher-function-name' input is required with launch-templates-config.");
       }
 
       // Parse availability zones config only when an approved launch-template

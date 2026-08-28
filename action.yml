@@ -35,13 +35,6 @@ inputs:
       Example: '[{"launchTemplateId":"lt-123","version":"1","region":"eu-west-1"}]'
       This takes precedence over availability-zones-config and individual EC2 inputs.
     required: false
-  launcher-function-name:
-    description: >-
-      Name or ARN of the repository-owned Lambda launcher that is exclusively
-      responsible for invoking RunInstances from approved launch templates.
-      Required with launch-templates-config so the workflow OIDC role never
-      receives ec2:RunInstances permission.
-    required: false
   ec2-image-id:
     description: >-
       EC2 Image Id (AMI). The new runner will be launched from this image.
